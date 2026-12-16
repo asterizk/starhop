@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-StarHop overlays today's NASA APOD image + explanation (or video thumbnail when needed).
+StarHop captions the latest APOD entry's image (or a video entry's still) with its
+title and explanation, saves it to ~/Pictures/StarHop/<entry date>.png, and sets it
+as the desktop picture.
 
 Usage examples:
   python3 starhop.py
@@ -367,9 +369,9 @@ def main():
     import os, time
     print(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] StarHop run start (pid={os.getpid()})")
 
-    parser = argparse.ArgumentParser(description="Get today's APOD …")
+    parser = argparse.ArgumentParser(description="Caption the latest APOD entry and set it as the desktop picture.")
     parser.add_argument("--no-wallpaper", action="store_true")
-    parser.add_argument("--date", help="APOD date (YYYY-MM-DD)")
+    parser.add_argument("--date", help="Entry date to fetch instead of the latest (YYYY-MM-DD)")
     parser.add_argument("--image", help="Use a local image file instead of NASA API")
     parser.add_argument("--title", default="(Test image)")
     parser.add_argument("--text")
@@ -397,6 +399,10 @@ def main():
         explanation = explanation_to_text(apod.get("explanation", ""))
         media_type = apod.get("media_type")
         apod_date = apod.get("date")
+        entry_date = (apod_date or "")[:10]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry_date):
+            entry_date = args.date or str(date.today())
+            print(f"Entry has no usable date ({apod_date!r}); naming file {entry_date}.")
 
         image_urls = image_url_candidates(apod)
         if not image_urls:
@@ -427,7 +433,10 @@ def main():
     writing.multiline_text((int(bg.width*0.05), int(bg.height*0.11)), wrapped, font=body_font, spacing=body_line_gap_px)
 
     os.makedirs(os.path.expanduser('~/Pictures/StarHop'), exist_ok=True)
-    out_path = os.path.expanduser(f"~/Pictures/StarHop/{date.today()}{'-test' if args.image else ''}.png")
+    # Name by the entry's date, not the run date: the latest entry can be from
+    # yesterday (e.g. a 03:10 run in Europe is the previous evening in US Eastern).
+    file_stem = f"{date.today()}-test" if args.image else entry_date
+    out_path = os.path.expanduser(f"~/Pictures/StarHop/{file_stem}.png")
     bg.save(out_path)
     print("Saved captioned image to:", out_path)
 
