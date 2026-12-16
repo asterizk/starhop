@@ -296,6 +296,9 @@ def explanation_to_text(s: str) -> str:
     """Convert the API's HTML explanation into plain caption text."""
     # Site notices and "Tomorrow's picture" follow the first blank line (<br><br>).
     s = re.split(r"<br\s*/?>\s*<br\s*/?>", s or "", maxsplit=1, flags=re.IGNORECASE)[0]
+    # NASA's source sometimes links part of a word: "<a>star</a> s in the sky" (#1).
+    # Only a lone "s" is rejoined; other short words after links are real words.
+    s = re.sub(r"(</a\s*>)\s+s(?=[\s.,;:!?)\]]|$)", r"\1s", s, flags=re.IGNORECASE)
     parser = _TextExtractor()
     parser.feed(s)
     parser.close()
