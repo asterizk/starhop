@@ -226,7 +226,10 @@ LA_DIR="${HOME}/Library/LaunchAgents"
 DST_PLIST="${LA_DIR}/${LA_PLIST_NAME}"
 
 mkdir -p "${LA_DIR}"
-cp -f "${SRC_PLIST}" "${DST_PLIST}"
+# -X: don't copy extended attributes. A quarantined plist (e.g. one that arrived
+# via AirDrop or a downloaded DMG) is refused by launchd on macOS 27+ (#18).
+cp -fX "${SRC_PLIST}" "${DST_PLIST}"
+xattr -d com.apple.quarantine "${DST_PLIST}" 2>/dev/null || true
 
 /usr/libexec/PlistBuddy -c 'Delete :ProgramArguments' "$DST_PLIST" 2>/dev/null || true
 /usr/libexec/PlistBuddy -c 'Add :ProgramArguments array' "$DST_PLIST"
@@ -256,15 +259,32 @@ USER_ID="$(id -u)"
 LA_PLIST_ID="com.krishengreenwell.starhop"
 
 # Best-effort stop by label or by plist path (quiet if not loaded)
-launchctl bootout "gui/${USER_ID}" "${LA_PLIST_ID}" >/dev/null 2>&1 || \
+launchctl bootout "gui/${USER_ID}/${LA_PLIST_ID}" >/dev/null 2>&1 || \
 launchctl bootout "gui/${USER_ID}" "${DST_PLIST}" >/dev/null 2>&1 || true
 
-# Bootstrap (load) the service - use modern API for macOS 13+
-if launchctl bootstrap "gui/${USER_ID}" "${DST_PLIST}" 2>/dev/null; then
-  say_msg "LaunchAgent bootstrapped successfully"
-else
-  # Fallback to legacy load if bootstrap fails (older macOS)
+# Bootstrap (load) the service. bootout finishes asynchronously, so an immediate
+# bootstrap can fail with "5: Input/output error"; retry briefly.
+BOOTSTRAP_ERR=""
+for attempt in 1 2 3 4 5; do
+  if BOOTSTRAP_ERR="$(launchctl bootstrap "gui/${USER_ID}" "${DST_PLIST}" 2>&1)"; then
+    break
+  fi
+  sleep 1
+done
+if ! launchctl print "gui/${USER_ID}/${LA_PLIST_ID}" >/dev/null 2>&1; then
+  # Fallback to legacy load (older macOS)
   launchctl load -w "${DST_PLIST}" 2>/dev/null || true
+fi
+
+# Verify instead of assuming: a job that isn't loaded never runs again (#18).
+if launchctl print "gui/${USER_ID}/${LA_PLIST_ID}" >/dev/null 2>&1; then
+  AGENT_LOADED=1
+  say_msg "LaunchAgent loaded"
+else
+  AGENT_LOADED=0
+  say_msg "ERROR: LaunchAgent did not load; daily updates will not run."
+  say_msg "launchctl bootstrap said: ${BOOTSTRAP_ERR:-<nothing>}"
+  say_msg "Quarantine attribute on plist: $(xattr -p com.apple.quarantine "${DST_PLIST}" 2>/dev/null || echo none)"
 fi
 
 # --- Run once from install location ---
@@ -277,6 +297,11 @@ say_msg "StarHop run finished with status: ${APP_RC}"
 
 stop_progress
 trap - EXIT INT TERM   # clear trap if you want
+
+if [ "${AGENT_LOADED}" -ne 1 ]; then
+  # Exit codes other than 0/1/2 make the app wrapper show "install failed, see log".
+  exit 3
+fi
 
 write_fdautil_guide
 show_fdautil_finish

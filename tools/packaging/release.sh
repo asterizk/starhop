@@ -96,6 +96,13 @@ if [ "${DO_DMG}" -eq 1 ]; then
   rm -rf "${STAGING}"
   mkdir -p "${STAGING}"
   cp -R "${APPS[@]}" "${STAGING}/"
+  # Never ship quarantined files: launchd on macOS 27+ won't load a quarantined
+  # LaunchAgent plist (#18). Only remove that attribute; code signatures may use others.
+  xattr -dr com.apple.quarantine "${STAGING}" 2>/dev/null || true
+  if [ -n "$(find "${STAGING}" -exec xattr -p com.apple.quarantine {} \; 2>/dev/null)" ]; then
+    echo "ERROR: quarantined files remain in ${STAGING}; refusing to build DMG." >&2
+    exit 1
+  fi
   hdiutil create -volname "StarHop" -srcfolder "${STAGING}" -fs HFS+ -format UDZO -ov "${DMG_PATH}"
   rm -rf "${STAGING}"
 

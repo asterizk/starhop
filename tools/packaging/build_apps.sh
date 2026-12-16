@@ -149,6 +149,12 @@ SH
 </dict></plist>
 PLIST
 
+  # Sources copied from a quarantined checkout (e.g. files that arrived via
+  # AirDrop) carry com.apple.quarantine into the app and the release DMG;
+  # launchd on macOS 27+ refuses a quarantined LaunchAgent plist (#18).
+  # Remove only that attribute: signing (which runs later) may use others.
+  xattr -dr com.apple.quarantine "${APP}" 2>/dev/null || true
+
   echo "✅ Built ${APP_NAME}.app"
 }
 
